@@ -3,13 +3,16 @@
 Layout::
 
     <root>/
-      registry.json          {"active": "v0002", "versions": ["v0001", "v0002"]}
+      registry.json          {"active": "v0002", "versions": ["v0001", "v0002"],
+                              "history": ["v0001"]}
       v0001/model.joblib
       v0001/metadata.json
 
 MLflow records the experiment history. This store is the serving contract: the API
 only needs a directory, so it does not depend on a tracking server at runtime.
-Version switching and rollback build on ``set_active`` (next milestone).
+``history`` is a stack of previously active versions: every activation pushes the
+version it replaces, and ``rollback`` pops it, so repeated rollbacks walk back through
+past activations instead of toggling between the last two.
 """
 
 from __future__ import annotations
@@ -44,8 +47,10 @@ def store_root() -> Path:
 def _read_registry(root: Path) -> dict[str, Any]:
     path = root / REGISTRY_FILE
     if not path.exists():
-        return {"active": None, "versions": []}
-    return json.loads(path.read_text(encoding="utf-8"))
+        return {"active": None, "versions": [], "history": []}
+    registry = json.loads(path.read_text(encoding="utf-8"))
+    registry.setdefault("history", [])  # registries written before rollback support
+    return registry
 
 
 def _write_registry(root: Path, registry: dict[str, Any]) -> None:
@@ -62,6 +67,18 @@ def active_version(root: Path) -> str | None:
     return _read_registry(root)["active"]
 
 
+def activation_history(root: Path) -> list[str]:
+    """Previously active versions, oldest first; the last one is the rollback target."""
+    return list(_read_registry(root)["history"])
+
+
+def _activate(registry: dict[str, Any], version: str) -> None:
+    previous = registry["active"]
+    if previous is not None and previous != version:
+        registry["history"].append(previous)
+    registry["active"] = version
+
+
 def save_model(pipeline: Any, metadata: dict[str, Any], root: Path, activate: bool = True) -> str:
     """Persist a new immutable version and optionally mark it active."""
     root.mkdir(parents=True, exist_ok=True)
@@ -76,7 +93,7 @@ def save_model(pipeline: Any, metadata: dict[str, Any], root: Path, activate: bo
     )
     registry["versions"].append(version)
     if activate:
-        registry["active"] = version
+        _activate(registry, version)
     _write_registry(root, registry)
     return version
 
@@ -85,8 +102,19 @@ def set_active(version: str, root: Path) -> None:
     registry = _read_registry(root)
     if version not in registry["versions"]:
         raise KeyError(f"unknown model version {version!r}; known: {registry['versions']}")
+    _activate(registry, version)
+    _write_registry(root, registry)
+
+
+def rollback(root: Path) -> str:
+    """Re-activate the previously active version and return it."""
+    registry = _read_registry(root)
+    if not registry["history"]:
+        raise LookupError(f"no previous active version to roll back to in {root}")
+    version = registry["history"].pop()
     registry["active"] = version
     _write_registry(root, registry)
+    return version
 
 
 def load_model(root: Path, version: str | None = None) -> LoadedModel:
