@@ -83,18 +83,25 @@ Held-out 20% split, 5,000 synthetic customers, seed 42:
 | tests | `uv run --no-sync pytest` |
 | lint | `uv run --no-sync ruff check . && uv run --no-sync ruff format --check .` |
 | train (no MLflow) | `uv run --no-sync churn-train --no-mlflow` |
+| list model versions (`*` = active) | `uv run --no-sync churn-models list` |
+| switch the active version | `uv run --no-sync churn-models activate v0001` |
+| return to the previously active version | `uv run --no-sync churn-models rollback` |
 | serve a pinned version | `CHURN_MODEL_VERSION=v0001 uv run --no-sync uvicorn churn_serving.api:app` |
 | relock dependencies | `uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 -o requirements.lock` |
 
 Configuration: `CHURN_MODEL_DIR` (default `artifacts/models`), `CHURN_MODEL_VERSION`
 (default: active version), `CHURN_THRESHOLD` (default `0.5`).
 
+`activate` and `rollback` only move the pointer in `registry.json`; the API reads it at
+startup, so restart the API to serve the new version. Repeated `rollback` calls walk back
+through earlier activations. Unknown versions exit with status 2 and list the known ones.
+
 ## Limitations
 
 - Synthetic data: metrics show the pipeline works, not that it would on real customers.
 - The 0.5 threshold is not tuned to any business cost.
-- The model loads once at startup; switching versions needs a restart (hot swap and
-  rollback are the next milestone).
+- The model loads once at startup; `churn-models activate|rollback` take effect after an
+  API restart (hot swap without restart is the next milestone).
 - No authentication, rate limiting or containerization yet.
 
 ## License

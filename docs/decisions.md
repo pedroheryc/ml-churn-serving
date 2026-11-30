@@ -42,3 +42,13 @@ an unknown category as "all zeros" — the API rejects it before it reaches the 
 
 One lock file resolves for Linux CI and Windows/macOS laptops. The expected prediction
 in the README is only guaranteed under the locked versions.
+
+## D7 — Rollback is a stack of previous activations
+
+`registry.json` keeps a `history` list: every activation (including training with
+auto-activate) pushes the version it replaces, and `churn-models rollback` pops it.
+Popping instead of pushing again means repeated rollbacks walk back through past
+activations rather than toggling between the last two versions, which is what an
+operator expects after several bad deploys in a row. Registries without `history` are
+read as having none, so existing stores keep working. Switching is pointer-only; hot
+reload in the running API is a separate change.
