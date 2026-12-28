@@ -1,0 +1,42 @@
+name: notify-pr
+
+on:
+  pull_request:
+    types: [opened, reopened, ready_for_review]
+
+permissions: {}
+
+jobs:
+  whatsapp:
+    # Secrets are not available to PRs from forks; only notify for branches in this repo.
+    if: github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Send WhatsApp message
+        env:
+          PHONE: ${{ secrets.WHATSAPP_PHONE }}
+          APIKEY: ${{ secrets.CALLMEBOT_APIKEY }}
+          REPO: ${{ github.event.repository.name }}
+          NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          URL: ${{ github.event.pull_request.html_url }}
+          ACTION: ${{ github.event.action }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          if [ -z "$PHONE" ] || [ -z "$APIKEY" ]; then
+            echo "WHATSAPP_PHONE or CALLMEBOT_APIKEY not set; skipping notification"
+            exit 0
+          fi
+          case "$ACTION" in
+            ready_for_review) status="pronto para revisão" ;;
+            *) if [ "$DRAFT" = "true" ]; then status="novo (rascunho)"; else status="novo"; fi ;;
+          esac
+          text=$(printf 'PR %s em %s: #%s %s\n%s' "$status" "$REPO" "$NUMBER" "$TITLE" "$URL")
+          # A notification failure must never block the PR, so it only raises a warning.
+          if ! curl -sS --fail --max-time 30 --get "https://api.callmebot.com/whatsapp.php" \
+              --data-urlencode "phone=$PHONE" \
+              --data-urlencode "text=$text" \
+              --data-urlencode "apikey=$APIKEY" -o /dev/null; then
+            echo "::warning::WhatsApp notification failed"
+          fi
