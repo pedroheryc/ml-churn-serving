@@ -27,6 +27,7 @@ dev = [
 
 [project.scripts]
 churn-train = "churn_serving.train:main"
+churn-models = "churn_serving.cli:main"
 
 [build-system]
 requires = ["setuptools>=69"]
