@@ -33,7 +33,11 @@ jobs:
       - name: Smoke test the README demo
         run: |
           uv run --no-sync churn-train
-          uv run --no-sync uvicorn churn_serving.api:app --port 8000 &
+          # Start the server from the venv, not via `uv run`, so no uv process holds the
+          # cache lock that setup-uv needs in its post-job cleanup; stop it when done.
+          .venv/bin/uvicorn churn_serving.api:app --port 8000 &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -sf localhost:8000/health && break; sleep 1; done
           curl -sf -X POST localhost:8000/predict \
             -H "Content-Type: application/json" -d @examples/request.json
