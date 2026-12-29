@@ -12,7 +12,9 @@ def test_list_marks_active_version_and_shows_params(store, capsys):
 
 def test_activate_switches_the_version_the_api_loads(store, monkeypatch, capsys):
     assert main(["--model-dir", str(store), "activate", "v0001"]) == 0
-    assert "active model: v0001 (was v0002)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "active model: v0001 (was v0002)" in out
+    assert "POST /admin/reload" in out
 
     from fastapi.testclient import TestClient
 

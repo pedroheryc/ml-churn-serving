@@ -1,7 +1,7 @@
 """Manage served model versions: ``churn-models list|activate <version>|rollback``.
 
 Only the ``registry.json`` pointer changes; version directories are never modified.
-The API loads the active version at startup, so restart it after switching.
+A running API keeps its loaded model until ``POST /admin/reload`` (or a restart).
 """
 
 from __future__ import annotations
@@ -68,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     except LookupError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    print("restart the API to serve the new version")
+    print("POST /admin/reload (or restart the API) to serve the new version")
     return 0
 
 
