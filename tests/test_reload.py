@@ -1,6 +1,7 @@
 import threading
 from concurrent.futures import ThreadPoolExecutor
 
+import joblib
 import pytest
 from fastapi.testclient import TestClient
 
@@ -59,12 +60,16 @@ def test_reload_picks_up_the_first_model_without_restart(store, tmp_path, monkey
         assert c.get("/health").json()["status"] == "ok"
 
 
-@pytest.mark.parametrize("damage", ["corrupt_model", "missing_model", "corrupt_registry"])
+@pytest.mark.parametrize(
+    "damage", ["corrupt_model", "not_a_model", "missing_model", "corrupt_registry"]
+)
 def test_failed_load_keeps_serving_the_previous_model(client, store, example_request, damage):
     model_store.set_active("v0001", store)
     model_file = store / "v0001" / model_store.MODEL_FILE
     if damage == "corrupt_model":
         model_file.write_bytes(b"not a joblib file")
+    elif damage == "not_a_model":  # unpickles fine but cannot score
+        joblib.dump({"stub": True}, model_file)
     elif damage == "missing_model":
         model_file.unlink()
     else:
