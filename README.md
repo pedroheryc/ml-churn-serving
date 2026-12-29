@@ -24,10 +24,11 @@ train.py ── Pipeline(scaler + one-hot + LogisticRegression)
    │  └── model_store: artifacts/models/v0001/{model.joblib, metadata.json}
    │                   artifacts/models/registry.json  {"active": "v0001"}
    ▼
-api.py (FastAPI) ── loads the active version at startup
+api.py (FastAPI) ── loads the active version at startup and on reload
    ├── GET  /health   status + served version
    ├── GET  /model    metadata of the served version
-   └── POST /predict  pydantic schema (strict: ranges, enums, no extra fields)
+   ├── POST /predict  pydantic schema (strict: ranges, enums, no extra fields)
+   └── POST /admin/reload   swap in the active version without a restart
 ```
 
 Design decisions and trade-offs are recorded in [docs/decisions.md](docs/decisions.md).
@@ -86,23 +87,47 @@ Held-out 20% split, 5,000 synthetic customers, seed 42:
 | list model versions (`*` = active) | `uv run --no-sync churn-models list` |
 | switch the active version | `uv run --no-sync churn-models activate v0001` |
 | return to the previously active version | `uv run --no-sync churn-models rollback` |
+| serve the newly active version without a restart | `curl -X POST localhost:8000/admin/reload` |
 | serve a pinned version | `CHURN_MODEL_VERSION=v0001 uv run --no-sync uvicorn churn_serving.api:app` |
 | relock dependencies | `uv pip compile pyproject.toml --extra dev --universal --python-version 3.11 -o requirements.lock` |
 
 Configuration: `CHURN_MODEL_DIR` (default `artifacts/models`), `CHURN_MODEL_VERSION`
 (default: active version), `CHURN_THRESHOLD` (default `0.5`).
 
-`activate` and `rollback` only move the pointer in `registry.json`; the API reads it at
-startup, so restart the API to serve the new version. Repeated `rollback` calls walk back
+`activate` and `rollback` only move the pointer in `registry.json`; a running API keeps
+its loaded model until you reload it (see below). Repeated `rollback` calls walk back
 through earlier activations. Unknown versions exit with status 2 and list the known ones.
+
+### Switch the served model without a restart
+
+With the API from the demo still running, train a second version (it becomes active) and
+reload:
+
+```bash
+uv run --no-sync churn-train --C 0.01        # -> saved model v0002 metrics={...}
+curl -X POST localhost:8000/admin/reload     # -> {"model_version":"v0002","previous_version":"v0001"}
+
+uv run --no-sync churn-models rollback       # -> rolled back: v0002 -> v0001
+curl -X POST localhost:8000/admin/reload     # -> {"model_version":"v0001","previous_version":"v0002"}
+```
+
+| status | meaning |
+|---|---|
+| 200 | the active version is now served |
+| 409 | `CHURN_MODEL_VERSION` pins the version; unset it and restart instead |
+| 500 | the version could not be loaded or cannot score; the previous model keeps serving |
+
+After a 500, the server log has the cause. `registry.json` still points at the bad version,
+so run `churn-models rollback` before the next restart.
 
 ## Limitations
 
 - Synthetic data: metrics show the pipeline works, not that it would on real customers.
 - The 0.5 threshold is not tuned to any business cost.
-- The model loads once at startup; `churn-models activate|rollback` take effect after an
-  API restart (hot swap without restart is the next milestone).
-- No authentication, rate limiting or containerization yet.
+- `POST /admin/reload` reaches one process: with several workers or replicas, reload or
+  restart each one.
+- No authentication (including on `/admin/reload`), rate limiting or containerization yet;
+  do not expose the API to an untrusted network.
 
 ## License
 

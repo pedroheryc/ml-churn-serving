@@ -52,3 +52,16 @@ activations rather than toggling between the last two versions, which is what an
 operator expects after several bad deploys in a row. Registries without `history` are
 read as having none, so existing stores keep working. Switching is pointer-only; hot
 reload in the running API is a separate change.
+
+## D8 — Explicit reload endpoint instead of polling the registry
+
+`POST /admin/reload` makes the operator who moved the pointer see the result: the new
+version, or an error while the previous model keeps serving. A registry check in the
+background would swap without anyone watching, and its failures would only reach the log.
+The new model is loaded and scores one sample row before a single attribute assignment
+publishes it; each request reads that attribute once, so no response mixes two models.
+A lock serializes reloads so a slow one cannot overwrite a newer one. A server pinned by
+`CHURN_MODEL_VERSION` answers 409, because reporting success while still serving the pin
+would mislead. Trade-offs: both models are briefly in memory, the reload reaches one
+process only, and the endpoint has no authentication. It takes no input, so a caller can
+only trigger a load of the version already active in the store.
