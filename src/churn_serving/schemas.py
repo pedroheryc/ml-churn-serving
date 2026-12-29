@@ -37,3 +37,8 @@ class PredictResponse(BaseModel):
     model_version: str
     threshold: float
     predictions: list[Prediction]
+
+
+class ReloadResponse(BaseModel):
+    model_version: str
+    previous_version: str | None

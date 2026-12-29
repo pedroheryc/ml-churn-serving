@@ -37,5 +37,5 @@ features, observability and LLM evaluation. All run on CPU with public or synthe
 ## Status — churn-serving
 
 - [x] Trainable baseline, MLflow tracking, versioned artifact, validated API, tests, CI
-- [ ] Version switch and rollback without restart
+- [x] Version switch and rollback without restart
 - [ ] Container image and load test

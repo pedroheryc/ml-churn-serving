@@ -1,26 +1,6 @@
-import shutil
-
-import pytest
-
 from churn_serving import model_store
 from churn_serving.cli import main
 from churn_serving.train import train
-
-
-@pytest.fixture(scope="module")
-def two_versions(tmp_path_factory):
-    root = tmp_path_factory.mktemp("cli_models")
-    train(n_rows=800, c=1.0, model_dir=root, tracking_uri=None)
-    train(n_rows=800, c=0.1, model_dir=root, tracking_uri=None)
-    return root
-
-
-@pytest.fixture()
-def store(two_versions, tmp_path):
-    # Copy so each test starts from v0002 active without leaking pointer changes.
-    root = tmp_path / "models"
-    shutil.copytree(two_versions, root)
-    return root
 
 
 def test_list_marks_active_version_and_shows_params(store, capsys):
@@ -32,7 +12,9 @@ def test_list_marks_active_version_and_shows_params(store, capsys):
 
 def test_activate_switches_the_version_the_api_loads(store, monkeypatch, capsys):
     assert main(["--model-dir", str(store), "activate", "v0001"]) == 0
-    assert "active model: v0001 (was v0002)" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "active model: v0001 (was v0002)" in out
+    assert "POST /admin/reload" in out
 
     from fastapi.testclient import TestClient
 
